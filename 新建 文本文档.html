@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Elite English · Immersive Dictation & Check-in</title>
+    <script src="https://unpkg.com/tesseract.js@v5.0.2/dist/tesseract.min.js"></script>
+    <style>
+        :root {
+            --primary: #4361ee; --secondary: #3f37c9; --success: #4cc9f0;
+            --danger: #e63946; --light: #f8f9fa; --dark: #212529; --accent: #7209b7;
+        }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f4f7fe; padding: 20px; color: var(--dark); }
+        .container { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
+        .card { background: white; border-radius: 24px; padding: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); border: 1px solid rgba(0,0,0,0.05); }
+        .full-width { grid-column: 1 / -1; }
+        h1 { text-align: center; color: var(--primary); font-weight: 800; letter-spacing: -1px; margin-bottom: 30px; }
+        h2 { color: var(--secondary); font-size: 1.4rem; margin-top: 0; display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #f0f0f0; padding-bottom: 10px; }
+        textarea, input[type="text"] { width: 100%; padding: 15px; border: 2px solid #edf2f7; border-radius: 15px; box-sizing: border-box; margin: 10px 0; font-size: 1rem; transition: 0.3s; }
+        textarea:focus { border-color: var(--primary); outline: none; background: #fafbff; }
+        .btn { background: var(--primary); color: white; border: none; padding: 12px 24px; border-radius: 12px; cursor: pointer; font-weight: 600; transition: 0.3s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn:hover { opacity: 0.9; transform: translateY(-2px); box-shadow: 0 5px 15px rgba(67, 97, 238, 0.3); }
+        .btn-success { background: #00ca99; }
+        .btn-outline { background: transparent; border: 2px solid var(--primary); color: var(--primary); }
+        .sentence-item { background: #ffffff; border: 1px solid #eee; padding: 20px; margin-bottom: 15px; border-radius: 18px; transition: 0.3s; }
+        .sentence-item:hover { border-color: var(--primary); }
+        .feedback { margin-top: 12px; padding: 15px; border-radius: 12px; font-size: 0.95rem; line-height: 1.5; }
+        .correct { background: #e6fffa; color: #0694a2; border-left: 5px solid #00ca99; }
+        .partial { background: #fffaf0; color: #b7791f; border-left: 5px solid #f6ad55; }
+        .wrong { background: #fff5f5; color: #e53e3e; border-left: 5px solid #fc8181; }
+        
+        /* Check-in Image Area */
+        #canvasContainer { text-align: center; margin-top: 20px; display: none; }
+        #checkInCanvas { max-width: 100%; border-radius: 15px; box-shadow: 0 10px 40px rgba(0,0,0,0.2); }
+        .hidden { display: none; }
+        
+        @media (max-width: 800px) { .container { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+    <h1>🎧 Elite English Dictation</h1>
+
+    <div class="container">
+        <div class="card">
+            <h2><span>📥</span> 1. Source Material</h2>
+            <div style="margin-bottom: 15px;">
+                <input type="file" id="imageInput" accept="image/*" class="hidden">
+                <button class="btn btn-outline" style="width: 100%;" onclick="document.getElementById('imageInput').click()">🔍 Extract Text from Image (OCR)</button>
+                <div id="ocrStatus" style="font-size: 0.8rem; color: #666; margin-top: 5px; text-align: center;">Upload a clear photo of English text</div>
+            </div>
+            <textarea id="sourceText" rows="6" placeholder="Paste your English text here...">Success is not final, failure is not fatal: it is the courage to continue that counts.</textarea>
+            <div style="margin: 15px 0;">
+                <label style="font-weight: 600; font-size: 0.9rem;">Voice Speed: <span id="speedLabel" style="color:var(--primary)">1.0</span>x</label>
+                <input type="range" id="speedRange" min="0.4" max="1.8" step="0.1" value="1.0" style="width:100%; margin-top:8px;" oninput="document.getElementById('speedLabel').innerText=this.value">
+            </div>
+            <button class="btn" style="width:100%;" onclick="generateExercises()">⚡ Split & Start Practice</button>
+        </div>
+
+        <div class="card">
+            <h2><span>💡</span> 2. Learning Guide</h2>
+            <ul style="color: #555; padding-left: 20px; line-height: 1.8;">
+                <li><b>Step 1:</b> Import text via OCR or typing.</li>
+                <li><b>Step 2:</b> Click "Play" to listen to the sentence.</li>
+                <li><b>Step 3:</b> Type what you hear. Punctuation is ignored.</li>
+                <li><b>Step 4:</b> Check your results for semantic accuracy.</li>
+                <li><b>Step 5:</b> <b>Check-in</b> to generate your daily study card!</li>
+            </ul>
+        </div>
+
+        <div class="card full-width">
+            <h2><span>✍️</span> 3. Dictation Workspace</h2>
+            <div id="practiceArea">
+                <p style="text-align: center; color: #aaa; padding: 40px;">Ready to learn? Split your text to begin.</p>
+            </div>
+        </div>
+
+        <div class="card full-width">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h2><span>🏆</span> 4. Daily Progress Check-in</h2>
+                <button class="btn btn-success" id="btnCheckIn" onclick="createCheckInCard()">📸 Generate Check-in Card</button>
+            </div>
+            
+            <div id="canvasContainer">
+                <p style="color: var(--primary); font-weight: 600; margin-bottom: 10px;">✨ Your Study Card is ready! Right-click to save.</p>
+                <canvas id="checkInCanvas" width="800" height="500"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let sentences = [];
+        const speech = window.speechSynthesis;
+
+        // OCR Functionality
+        document.getElementById('imageInput').onchange = function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const status = document.getElementById('ocrStatus');
+            status.innerText = "⏳ Recognizing text... please wait.";
+            
+            Tesseract.recognize(file, 'eng').then(({ data: { text } }) => {
+                document.getElementById('sourceText').value = text.replace(/\n/g, ' ');
+                status.innerText = "✅ OCR Success!";
+            }).catch(err => {
+                status.innerText = "❌ OCR Failed. Try manual input.";
+            });
+        };
+
+        // Split text into clean sentences
+        function generateExercises() {
+            const rawText = document.getElementById('sourceText').value;
+            // Split by sentence endings, filter out empty/short strings
+            sentences = rawText.split(/[.!?]+/).map(s => s.trim()).filter(s => s.length > 2);
+            
+            const area = document.getElementById('practiceArea');
+            area.innerHTML = "";
+
+            if (sentences.length === 0) {
+                area.innerHTML = "<p style='text-align:center;'>Please enter at least one full sentence.</p>";
+                return;
+            }
+
+            sentences.forEach((s, i) => {
+                const item = document.createElement('div');
+                item.className = 'sentence-item';
+                item.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                        <span style="font-weight:bold; color:var(--primary);">Sentence #${i + 1}</span>
+                        <button class="btn btn-outline" style="padding:5px 15px; font-size:0.8rem;" onclick="playSound(${i})">🔊 Listen</button>
+                    </div>
+                    <input type="text" id="input_${i}" placeholder="Listen and type here...">
+                    <button class="btn" style="width:100%; margin-top:5px; background:#6c757d;" onclick="verify(${i})">Check Answer</button>
+                    <div id="feedback_${i}" class="feedback hidden"></div>
+                `;
+                area.appendChild(item);
+            });
+        }
+
+        function playSound(index) {
+            speech.cancel();
+            const utterance = new SpeechSynthesisUtterance(sentences[index]);
+            utterance.rate = document.getElementById('speedRange').value;
+            utterance.lang = 'en-US';
+            speech.speak(utterance);
+        }
+
+        // FLEXIBLE VALIDATION ENGINE
+        function verify(index) {
+            const userRaw = document.getElementById(`input_${index}`).value;
+            const originalRaw = sentences[index];
+            const feedback = document.getElementById(`feedback_${index}`);
+
+            // Clean strings: Remove punctuation, extra spaces, and convert to lowercase
+            const clean = (str) => str.toLowerCase().replace(/[^\w\s]|_/g, "").replace(/\s+/g, " ").trim();
+            
+            const user = clean(userRaw);
+            const original = clean(originalRaw);
+
+            feedback.classList.remove('hidden');
+
+            if (user === original) {
+                feedback.innerHTML = "<b>🌟 Perfect!</b> Your spelling and grammar are spot on.";
+                feedback.className = "feedback correct";
+            } else {
+                // Semantic Check: Are the core words present?
+                const originalWords = original.split(" ");
+                const userWords = user.split(" ");
+                const matches = originalWords.filter(word => userWords.includes(word));
+                const matchRate = matches.length / originalWords.length;
+
+                if (matchRate > 0.8) {
+                    feedback.innerHTML = `<b>👍 Almost there!</b> Meaning is clear.<br><small>Original: ${originalRaw}</small>`;
+                    feedback.className = "feedback partial";
+                } else {
+                    feedback.innerHTML = `<b>❌ Keep trying!</b> Focus on the keywords.<br><small>Target: ${originalRaw}</small>`;
+                    feedback.className = "feedback wrong";
+                }
+            }
+        }
+
+        // CHECK-IN CARD GENERATOR (CANVAS)
+        function createCheckInCard() {
+            const canvas = document.getElementById('checkInCanvas');
+            const ctx = canvas.getContext('2d');
+            const container = document.getElementById('canvasContainer');
+            const text = document.getElementById('sourceText').value;
+            
+            container.style.display = 'block';
+
+            // 1. Background Gradient
+            const grad = ctx.createLinearGradient(0, 0, 800, 500);
+            grad.addColorStop(0, '#4361ee');
+            grad.addColorStop(1, '#7209b7');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 800, 500);
+
+            // 2. White Card Overlay
+            ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+            ctx.beginPath();
+            ctx.roundRect(40, 40, 720, 420, 20);
+            ctx.fill();
+
+            // 3. Text Header
+            ctx.fillStyle = "#212529";
+            ctx.font = "bold 32px Segoe UI";
+            ctx.fillText("STUDY CHECK-IN", 80, 100);
+
+            // 4. Date
+            const dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            ctx.font = "600 18px Segoe UI";
+            ctx.fillStyle = "#6c757d";
+            ctx.fillText(dateStr, 80, 130);
+
+            // 5. Material Content (Wrap text)
+            ctx.fillStyle = "#444";
+            ctx.font = "italic 22px Georgia";
+            wrapText(ctx, `Today's Practice: "${text}"`, 80, 200, 640, 30);
+
+            // 6. Footer
+            ctx.fillStyle = "#4361ee";
+            ctx.font = "bold 20px Segoe UI";
+            ctx.fillText("✓ Goal Achieved: 100% Immersive Dictation", 80, 420);
+            
+            // Scroll to view
+            container.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // Helper: Canvas Text Wrapper
+        function wrapText(context, text, x, y, maxWidth, lineHeight) {
+            const words = text.split(' ');
+            let line = '';
+            for(let n = 0; n < words.length; n++) {
+                let testLine = line + words[n] + ' ';
+                let metrics = context.measureText(testLine);
+                let testWidth = metrics.width;
+                if (testWidth > maxWidth && n > 0) {
+                    context.fillText(line, x, y);
+                    line = words[n] + ' ';
+                    y += lineHeight;
+                } else { line = testLine; }
+            }
+            context.fillText(line, x, y);
+        }
+    </script>
+</body>
+</html>
